@@ -1,4 +1,4 @@
-﻿"""Pulse — stereo music haptics for USB DualSense."""
+"""Pulse — stereo music haptics for USB DualSense."""
 import os
 import json
 from song_mixes import SongMixes
@@ -98,7 +98,10 @@ class Pulse:
             self.box((154,y-3,502*amount,7),MINT if i<2 else PINK,4)
             pg.draw.circle(self.screen,WHITE,(154+502*amount,y),8)
             self.text(f'{amount:.0%}',734,y,15,GRAY,True,'midright')
-        self.text(self.solo or 'Touchpad   Bass to detail      /      L2   Rhythm      /      R2   Highs',34,628,16,MINT if self.solo else GRAY)
+        hint = 'Controller mixer disabled in System Audio' if source.system else (
+            self.solo or 'Touchpad   Bass to detail      /      L2   Rhythm      /      R2   Highs'
+        )
+        self.text(hint,34,628,16,MINT if self.solo and not source.system else GRAY)
         if self.mixes.current:
             saved=self.mixes.saved.get(self.mixes.current)==self.levels
             self.button((555,609,176,38),'Mix saved' if saved else 'Save song mix','save',saved)
@@ -126,6 +129,11 @@ class Pulse:
 
     def mix(self):
         self.mixes.select(self.levels,self.listener.system)
+        if self.listener.system:
+            self.solo = ''
+            self.pad.level = self.levels[0]
+            self.listener.levels = tuple(self.levels[1:])
+            return
         _,left,right,_,_,touch=self.pad.state
         if touch is not None:
             deep=PRESETS['Deep bass']
@@ -153,7 +161,7 @@ class Pulse:
                     if e.type==pg.MOUSEBUTTONDOWN and e.button==1:
                         for rect,key in self.buttons:
                             if rect.collidepoint(e.pos): self.toggle(key)
-                        for i in range(4):
+                        for i in range(len(self.levels)):
                             if pg.Rect(140,368+39*i,530,36).collidepoint(e.pos):self.drag=i
                     if e.type==pg.MOUSEBUTTONUP: self.drag=None
                 if self.drag is not None:
