@@ -53,9 +53,10 @@ class Pad:
             self.close()
         return self.state
 
-    def set_light(self,color):
+    def set_light(self, color, indicators=0):
         packet=bytearray(47)
-        packet[1] = 0x04
+        packet[1] = 0x04 | 0x10  # RGB light bar and player indicators only
+        packet[43] = 0x20 | (indicators & 0x1f)  # Immediate changes without firmware fade
         packet[44:]=bytes(color)
         self.write_report(packet)
 

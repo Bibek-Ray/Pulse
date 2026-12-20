@@ -7,6 +7,7 @@ import numpy as np
 from scipy.signal import butter,sosfilt
 from app_audio import packets,spotify_pid
 from pad import Pad
+from lights import LightShow, DARK
 
 PRESETS={'Balanced':(.86,.76,.53,.49,.55),'Deep bass':(1,.93,.26,.11,.74),'Silk':(.44,.41,.73,.98,.36)}
 MINT=(102,246,192)
@@ -28,7 +29,9 @@ class Translator:
         self.drop=0.
         self.phase=np.zeros(2)
         self.spectrum=np.zeros(42)
-        self.light = (0., 0., 0.)
+        self.lights = LightShow()
+        self.middle = butter(2, (390,700), fs=rate, btype='bandpass', output='sos')
+        self.middle_state = np.zeros((len(self.middle),2,2))
         self.edges=np.unique(np.geomspace(1,239,43).astype(int))
         self.frames=0
 
@@ -64,11 +67,10 @@ class Translator:
         decay=np.exp(-seconds/np.array([.040,.024,.013]))[:,None]
         self.accents=np.maximum(self.accents*decay,[kick,snare,hats])
         hit,snap,tick=self.accents
-        self.light = (
-            min(1., float(energy[0].mean() * .60 + hit.max() * .72)),
-            min(1., float(energy[2].mean() + snap.max() * .58)),
-            min(1., float(energy[3].mean() + tick.max() * .63)),
-        )
+        middle, self.middle_state = sosfilt(self.middle, pcm, axis=0, zi=self.middle_state)
+        mid_level = np.sqrt(np.mean(middle**2)) * gate / self.peak
+        bands_for_lights = np.insert(energy.mean(axis=1), 2, mid_level)
+        self.lights.analyse(bands_for_lights, kick.max(), snare.max(), seconds)
         swell=1+dynamics*(.27*self.build+.7*self.drop)
         amp=np.array([np.full(2,.53*gate/self.peak)*bass_gain*(1-.53*hit*kick_gain),
                       hit*.61*kick_gain,snap*.49*snare_gain,
@@ -109,8 +111,7 @@ class MusicPad(Pad):
         self.level=1.
         self.paused=False
         self.rms=(0.,0.)
-        self.next_light = 0.
-        self.rgb = np.zeros(3)
+        self.lighting = DARK
 
     def push(self,y):
         if self.stream and not self.paused:
@@ -134,25 +135,12 @@ class MusicPad(Pad):
         if self.paused: out.fill(0)
         self.rms=np.sqrt(np.mean(out[:,2:]**2,axis=0))
 
-    def poll(self, light=None):
+    def poll(self, lighting=DARK):
         self.read()
-        now = time.monotonic()
-        if not self.dev or now < self.next_light:
-            return
-        self.next_light = now + 1 / 30
-        if light is None:
-            self.rgb.fill(0)
-            self.set_light((0, 0, 0))
-            return
-        bass, mids, highs = light
-        target = np.clip(
-            bass * np.array([218, 37, 18]) +
-            mids * np.array([25, 139, 192]) +
-            highs * np.array([134, 26, 180]),
-            0, 225,
-        )
-        self.rgb += np.where(target > self.rgb, .70, .30) * (target - self.rgb)
-        self.set_light(tuple(int(channel) for channel in self.rgb))
+        self.lighting = lighting
+        if self.dev:
+            self.set_light(*lighting)
+
 
 class Listener:
     def __init__(self,pad,system=False):
@@ -162,7 +150,7 @@ class Listener:
         self.status='Connecting'
         self.live=0.
         self.spectrum=np.zeros(36)
-        self.light = (0., 0., 0.)
+        self.light = None
         self.levels=PRESETS['Balanced']
         self.thread=threading.Thread(target=self.run,daemon=True)
         self.thread.start()
@@ -171,7 +159,7 @@ class Listener:
         y,power=translator.translate(pcm,self.levels)
         if power>.0001: self.live=time.monotonic()
         self.spectrum=translator.spectrum
-        self.light=translator.light
+        self.light = translator.lights.frame
         self.pad.push(y)
 
     def desktop(self):

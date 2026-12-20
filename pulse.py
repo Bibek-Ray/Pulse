@@ -2,6 +2,7 @@
 import os
 import json
 from song_mixes import SongMixes
+from lights import LightShow, MODES
 import time
 from functools import lru_cache
 import numpy as np
@@ -31,7 +32,7 @@ class Pulse:
         self.levels=[.75,*PRESETS['Balanced']]
         self.mixes=SongMixes(self.levels)
         self.solo=""
-        self.light_enabled = True
+        self.light_mode = MODES[0]
         self.drag=None
         self.bars=np.zeros(64)
         self.meters=np.zeros(2)
@@ -106,18 +107,25 @@ class Pulse:
         if self.mixes.current:
             saved=self.mixes.saved.get(self.mixes.current)==self.levels
             self.button((555,609,176,38),'Mix saved' if saved else 'Save song mix','save',saved)
-        self.button((30,676,204,45),'Resume haptics' if p.paused else 'Pause haptics','pause',p.paused)
-        self.button((246,676,169,45),'Open Spotify','open')
-        self.button((30,724,160,25),'Light bar on' if self.light_enabled else 'Light bar off',
-                    'light',self.light_enabled)
+        self.button((30,661,204,43),'Resume haptics' if p.paused else 'Pause haptics','pause',p.paused)
+        self.button((246,661,169,43),'Open Spotify','open')
+        self.text('Lights',34,730,15,GRAY,True)
+        for i,mode in enumerate(MODES):
+            self.button((95+106*i,715,100,30),mode,mode,self.light_mode==mode)
+        rgb, mask = p.lighting
+        for x in (546,706):
+            self.box((x,725,28,10),rgb if any(rgb) else '#30384c',5)
+        for i in range(5):
+            dot = WHITE if mask & (1 << i) else '#384459'
+            pg.draw.circle(self.screen,dot,(594+23*i,730),5)
         msg='All sound on default output' if source.system else 'Spotify desktop on this PC'
-        self.text(self.note or msg,734,698,14,GRAY,False,'midright')
+        self.text(self.note or msg,734,682,14,GRAY,False,'midright')
         pg.display.flip()
 
     def toggle(self,action):
         self.note=''
-        if action=='light':
-            self.light_enabled = not self.light_enabled
+        if action in MODES:
+            self.light_mode = action
         elif action=='save':
             try:
                 self.mixes.save(self.levels)
@@ -172,8 +180,8 @@ class Pulse:
                 if self.drag is not None:
                     self.levels[self.drag]=max(0,min(1,(pg.mouse.get_pos()[0]-154)/502))
                 live = time.monotonic() - self.listener.live < .19
-                light = self.listener.light if live else (0., 0., 0.)
-                self.pad.poll(light if self.light_enabled else None)
+                frame = self.listener.light if live else None
+                self.pad.poll(LightShow.display(frame, self.light_mode))
                 self.mix()
                 self.draw()
                 if os.getenv('PULSE_PREVIEW'):
