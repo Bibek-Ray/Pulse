@@ -28,6 +28,7 @@ class Translator:
         self.drop=0.
         self.phase=np.zeros(2)
         self.spectrum=np.zeros(42)
+        self.light = (0., 0., 0.)
         self.edges=np.unique(np.geomspace(1,239,43).astype(int))
         self.frames=0
 
@@ -63,6 +64,11 @@ class Translator:
         decay=np.exp(-seconds/np.array([.040,.024,.013]))[:,None]
         self.accents=np.maximum(self.accents*decay,[kick,snare,hats])
         hit,snap,tick=self.accents
+        self.light = (
+            min(1., float(energy[0].mean() * .60 + hit.max() * .72)),
+            min(1., float(energy[2].mean() + snap.max() * .58)),
+            min(1., float(energy[3].mean() + tick.max() * .63)),
+        )
         swell=1+dynamics*(.27*self.build+.7*self.drop)
         amp=np.array([np.full(2,.53*gate/self.peak)*bass_gain*(1-.53*hit*kick_gain),
                       hit*.61*kick_gain,snap*.49*snare_gain,
@@ -103,6 +109,8 @@ class MusicPad(Pad):
         self.level=1.
         self.paused=False
         self.rms=(0.,0.)
+        self.next_light = 0.
+        self.rgb = np.zeros(3)
 
     def push(self,y):
         if self.stream and not self.paused:
@@ -126,10 +134,25 @@ class MusicPad(Pad):
         if self.paused: out.fill(0)
         self.rms=np.sqrt(np.mean(out[:,2:]**2,axis=0))
 
-    def poll(self):
+    def poll(self, light=None):
         self.read()
-        if self.dev and self.stream and self.last is None:
-            self.set_light(MINT)
+        now = time.monotonic()
+        if not self.dev or now < self.next_light:
+            return
+        self.next_light = now + 1 / 30
+        if light is None:
+            self.rgb.fill(0)
+            self.set_light((0, 0, 0))
+            return
+        bass, mids, highs = light
+        target = np.clip(
+            bass * np.array([218, 37, 18]) +
+            mids * np.array([25, 139, 192]) +
+            highs * np.array([134, 26, 180]),
+            0, 225,
+        )
+        self.rgb += np.where(target > self.rgb, .70, .30) * (target - self.rgb)
+        self.set_light(tuple(int(channel) for channel in self.rgb))
 
 class Listener:
     def __init__(self,pad,system=False):
@@ -139,6 +162,7 @@ class Listener:
         self.status='Connecting'
         self.live=0.
         self.spectrum=np.zeros(36)
+        self.light = (0., 0., 0.)
         self.levels=PRESETS['Balanced']
         self.thread=threading.Thread(target=self.run,daemon=True)
         self.thread.start()
@@ -147,6 +171,7 @@ class Listener:
         y,power=translator.translate(pcm,self.levels)
         if power>.0001: self.live=time.monotonic()
         self.spectrum=translator.spectrum
+        self.light=translator.light
         self.pad.push(y)
 
     def desktop(self):

@@ -55,8 +55,7 @@ class Pad:
 
     def set_light(self,color):
         packet=bytearray(47)
-        packet[:2]=bytes([12,4])
-        packet[10]=packet[21]=5
+        packet[1] = 0x04
         packet[44:]=bytes(color)
         self.write_report(packet)
 

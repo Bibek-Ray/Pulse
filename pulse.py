@@ -31,6 +31,7 @@ class Pulse:
         self.levels=[.75,*PRESETS['Balanced']]
         self.mixes=SongMixes(self.levels)
         self.solo=""
+        self.light_enabled = True
         self.drag=None
         self.bars=np.zeros(64)
         self.meters=np.zeros(2)
@@ -107,13 +108,17 @@ class Pulse:
             self.button((555,609,176,38),'Mix saved' if saved else 'Save song mix','save',saved)
         self.button((30,676,204,45),'Resume haptics' if p.paused else 'Pause haptics','pause',p.paused)
         self.button((246,676,169,45),'Open Spotify','open')
+        self.button((30,724,160,25),'Light bar on' if self.light_enabled else 'Light bar off',
+                    'light',self.light_enabled)
         msg='All sound on default output' if source.system else 'Spotify desktop on this PC'
         self.text(self.note or msg,734,698,14,GRAY,False,'midright')
         pg.display.flip()
 
     def toggle(self,action):
         self.note=''
-        if action=='save':
+        if action=='light':
+            self.light_enabled = not self.light_enabled
+        elif action=='save':
             try:
                 self.mixes.save(self.levels)
             except OSError:
@@ -166,7 +171,9 @@ class Pulse:
                     if e.type==pg.MOUSEBUTTONUP: self.drag=None
                 if self.drag is not None:
                     self.levels[self.drag]=max(0,min(1,(pg.mouse.get_pos()[0]-154)/502))
-                self.pad.poll()
+                live = time.monotonic() - self.listener.live < .19
+                light = self.listener.light if live else (0., 0., 0.)
+                self.pad.poll(light if self.light_enabled else None)
                 self.mix()
                 self.draw()
                 if os.getenv('PULSE_PREVIEW'):
